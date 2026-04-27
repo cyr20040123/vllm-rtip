@@ -3,7 +3,7 @@
 from collections import OrderedDict
 from collections.abc import Iterable
 
-from vllm.v1.kv_offload.abstract import OffloadKey
+from vllm.v1.kv_offload.abstract import OffloadKey, ReqContext
 from vllm.v1.kv_offload.cpu.policies.abstract import BlockStatus, CachePolicy
 
 
@@ -57,7 +57,12 @@ class ARCCachePolicy(CachePolicy):
     def get(self, key: OffloadKey) -> BlockStatus | None:
         return self.t1.get(key) or self.t2.get(key)
 
-    def insert(self, key: OffloadKey, block: BlockStatus) -> None:
+    def insert(
+        self,
+        key: OffloadKey,
+        block: BlockStatus,
+        req_context: ReqContext,
+    ) -> None:
         self.t1[key] = block
         self.b1.pop(key, None)
         self.b2.pop(key, None)

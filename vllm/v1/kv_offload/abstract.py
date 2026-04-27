@@ -55,6 +55,7 @@ def get_offload_group_idx(key: OffloadKey) -> int:
 @dataclass
 class ReqContext:
     kv_transfer_params: dict[str, Any] | None = None
+    priority: int = 0
 
 
 class LoadStoreSpec(ABC):

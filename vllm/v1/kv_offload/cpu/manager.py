@@ -14,11 +14,13 @@ from vllm.v1.kv_offload.abstract import (
 from vllm.v1.kv_offload.cpu.policies.abstract import BlockStatus, CachePolicy
 from vllm.v1.kv_offload.cpu.policies.arc import ARCCachePolicy
 from vllm.v1.kv_offload.cpu.policies.lru import LRUCachePolicy
+from vllm.v1.kv_offload.cpu.policies.priority_lru import PriorityLRUCachePolicy
 from vllm.v1.kv_offload.mediums import CPULoadStoreSpec
 
 _CACHE_POLICIES: dict[str, type[CachePolicy]] = {
     "lru": LRUCachePolicy,
     "arc": ARCCachePolicy,
+    "priority_lru": PriorityLRUCachePolicy,
 }
 
 
@@ -35,7 +37,7 @@ class CPUOffloadingManager(OffloadingManager):
     def __init__(
         self,
         num_blocks: int,
-        cache_policy: Literal["lru", "arc"] = "lru",
+        cache_policy: Literal["lru", "arc", "priority_lru"] = "lru",
         enable_events: bool = False,
     ):
         self.medium: str = CPULoadStoreSpec.medium()
@@ -158,7 +160,7 @@ class CPUOffloadingManager(OffloadingManager):
         )
 
         for key, block in zip(keys_to_store, blocks):
-            self._policy.insert(key, block)
+            self._policy.insert(key, block, req_context)
 
         # build store specs for allocated blocks
         store_spec = self._get_load_store_spec(keys_to_store, blocks)

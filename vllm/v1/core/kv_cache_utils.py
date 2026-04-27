@@ -126,6 +126,9 @@ class KVCacheBlock:
     # These two attributes should only be manipulated by FreeKVCacheBlockQueue.
     prev_free_block: "KVCacheBlock | None" = None
     next_free_block: "KVCacheBlock | None" = None
+    # Tracks which priority free queue owns this block when priority-aware
+    # eviction is enabled. None means the block is not in a priority queue.
+    free_queue_priority: int | None = None
 
     # Whether the block is a null block that should never be cached.
     is_null: bool = False
@@ -155,7 +158,8 @@ class KVCacheBlock:
             f"ref_cnt={self.ref_cnt}, "
             f"_block_hash={self._block_hash!r}, "
             f"prev_free_block={prev_block_id}, "
-            f"next_free_block={next_block_id})"
+            f"next_free_block={next_block_id}, "
+            f"free_queue_priority={self.free_queue_priority})"
         )
 
 
@@ -181,11 +185,17 @@ class FreeKVCacheBlockQueue:
         blocks: A list of KVCacheBlock objects.
     """
 
-    def __init__(self, blocks: list[KVCacheBlock]) -> None:
+    def __init__(
+        self,
+        blocks: list[KVCacheBlock],
+        queue_priority: int | None = None,
+    ) -> None:
         self.num_free_blocks = len(blocks)
+        self.queue_priority = queue_priority
 
         # Initialize doubly links of consecutive blocks
         for i in range(self.num_free_blocks):
+            blocks[i].free_queue_priority = queue_priority
             if i > 0:
                 blocks[i].prev_free_block = blocks[i - 1]
             if i < self.num_free_blocks - 1:
@@ -244,6 +254,7 @@ class FreeKVCacheBlockQueue:
 
         # Remove the block from the linked list.
         first_block.prev_free_block = first_block.next_free_block = None
+        first_block.free_queue_priority = None
 
         self.num_free_blocks -= 1
         return first_block
@@ -273,6 +284,7 @@ class FreeKVCacheBlockQueue:
             # Reset prev_free_block and next_free_block of all popped blocks
             last_block.prev_free_block = None
             last_block.next_free_block = None
+            last_block.free_queue_priority = None
 
         if curr_block is not None:
             # The queue is not empty, connect the fake head to
@@ -299,14 +311,17 @@ class FreeKVCacheBlockQueue:
 
         # Remove the block from the linked list.
         block.prev_free_block = block.next_free_block = None
+        block.free_queue_priority = None
         self.num_free_blocks -= 1
 
-    def append(self, block: KVCacheBlock) -> None:
+    def append(self, block: KVCacheBlock, priority: int | None = None) -> None:
         """Put a block back into the free list and increase
         num_free_blocks by 1.
 
         Args:
             block: The block to append.
+            priority: Ignored for the single free queue; accepted for API
+                compatibility with priority-aware queues.
         """
         if self.fake_free_list_tail.prev_free_block is None:
             raise RuntimeError(
@@ -321,14 +336,21 @@ class FreeKVCacheBlockQueue:
         # Connect the fake tail after the new block.
         block.next_free_block = self.fake_free_list_tail
         self.fake_free_list_tail.prev_free_block = block
+        block.free_queue_priority = self.queue_priority
 
         self.num_free_blocks += 1
 
-    def append_n(self, blocks: list[KVCacheBlock]) -> None:
+    def append_n(
+        self,
+        blocks: list[KVCacheBlock],
+        priority: int | None = None,
+    ) -> None:
         """Put a list of blocks back into the free list
 
         Args:
             blocks: The blocks to append.
+            priority: Ignored for the single free queue; accepted for API
+                compatibility with priority-aware queues.
         """
         if len(blocks) == 0:
             return
@@ -341,6 +363,7 @@ class FreeKVCacheBlockQueue:
         for block in blocks:
             block.prev_free_block = last_block
             last_block.next_free_block = block
+            block.free_queue_priority = self.queue_priority
             last_block = block
 
         # Connect the last block of <blocks> to the fake tail
@@ -368,6 +391,87 @@ class FreeKVCacheBlockQueue:
             ret.append(curr_block)
             curr_block = curr_block.next_free_block
         return ret
+
+
+class PriorityAwareFreeKVCacheBlockQueue:
+    """Two LRU free queues used by priority-aware KV cache eviction.
+
+    Blocks freed by low-priority requests are popped before blocks freed by
+    priority-0 requests. Each inner queue still preserves the existing LRU order.
+    """
+
+    HIGH_PRIORITY = 0
+    LOW_PRIORITY = 1
+
+    def __init__(self, blocks: list[KVCacheBlock]) -> None:
+        # Initial blocks have no request owner and no hash. Put them in the high
+        # queue to preserve the existing initial block-id allocation order.
+        self.high_priority_queue = FreeKVCacheBlockQueue(
+            blocks, queue_priority=self.HIGH_PRIORITY
+        )
+        self.low_priority_queue = FreeKVCacheBlockQueue(
+            [], queue_priority=self.LOW_PRIORITY
+        )
+
+    @property
+    def num_free_blocks(self) -> int:
+        return (
+            self.low_priority_queue.num_free_blocks
+            + self.high_priority_queue.num_free_blocks
+        )
+
+    @staticmethod
+    def _queue_priority(priority: int | None) -> int:
+        return (
+            PriorityAwareFreeKVCacheBlockQueue.HIGH_PRIORITY
+            if priority == 0
+            else PriorityAwareFreeKVCacheBlockQueue.LOW_PRIORITY
+        )
+
+    def _queue_for_priority(self, priority: int | None) -> FreeKVCacheBlockQueue:
+        queue_priority = self._queue_priority(priority)
+        if queue_priority == self.HIGH_PRIORITY:
+            return self.high_priority_queue
+        return self.low_priority_queue
+
+    def popleft(self) -> KVCacheBlock:
+        if self.low_priority_queue.num_free_blocks > 0:
+            return self.low_priority_queue.popleft()
+        return self.high_priority_queue.popleft()
+
+    def popleft_n(self, n: int) -> list[KVCacheBlock]:
+        if n == 0:
+            return []
+        assert self.num_free_blocks >= n
+
+        low_count = min(n, self.low_priority_queue.num_free_blocks)
+        ret = self.low_priority_queue.popleft_n(low_count)
+        ret.extend(self.high_priority_queue.popleft_n(n - low_count))
+        return ret
+
+    def remove(self, block: KVCacheBlock) -> None:
+        if block.free_queue_priority == self.LOW_PRIORITY:
+            self.low_priority_queue.remove(block)
+        elif block.free_queue_priority == self.HIGH_PRIORITY:
+            self.high_priority_queue.remove(block)
+        else:
+            raise RuntimeError(f"remove() called on an invalid block: {block}")
+
+    def append(self, block: KVCacheBlock, priority: int | None = None) -> None:
+        self._queue_for_priority(priority).append(block)
+
+    def append_n(
+        self,
+        blocks: list[KVCacheBlock],
+        priority: int | None = None,
+    ) -> None:
+        self._queue_for_priority(priority).append_n(blocks)
+
+    def get_all_free_blocks(self) -> list[KVCacheBlock]:
+        return (
+            self.low_priority_queue.get_all_free_blocks()
+            + self.high_priority_queue.get_all_free_blocks()
+        )
 
 
 def need_extra_keys(request: Request) -> bool:

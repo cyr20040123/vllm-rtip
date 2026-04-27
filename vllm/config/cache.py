@@ -175,6 +175,9 @@ class CacheConfig:
     'native' (vLLM native CPU offloading), 'lmcache'.
     KV offloading is only activated when kv_offloading_size is set."""
 
+    use_priority_eviction: bool = False
+    """Whether to use priority-aware dual-LRU KV cache eviction."""
+
     def compute_hash(self) -> str:
         """
         WARNING: Whenever a new field is added to this config,
@@ -205,6 +208,8 @@ class CacheConfig:
             "num_cpu_blocks",
             # WIP feature toggle not impacting compiled graph shape
             "kv_sharing_fast_prefill",
+            # Runtime cache replacement policy, no effect on compiled graph.
+            "use_priority_eviction",
         }
 
         from vllm.config.utils import get_hash_factors, hash_factors

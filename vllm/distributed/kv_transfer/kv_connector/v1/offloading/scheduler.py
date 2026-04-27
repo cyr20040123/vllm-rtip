@@ -84,7 +84,10 @@ class RequestOffloadState:
         self.group_states = tuple(
             RequestGroupState() for _ in self.config.kv_group_configs
         )
-        self.req_context = ReqContext(kv_transfer_params=self.req.kv_transfer_params)
+        self.req_context = ReqContext(
+            kv_transfer_params=self.req.kv_transfer_params,
+            priority=self.req.priority,
+        )
 
     def update_offload_keys(self) -> None:
         for group_config, group_state in zip(

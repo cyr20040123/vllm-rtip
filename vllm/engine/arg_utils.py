@@ -667,6 +667,7 @@ class EngineArgs:
 
     kv_offloading_size: float | None = CacheConfig.kv_offloading_size
     kv_offloading_backend: KVOffloadingBackend = CacheConfig.kv_offloading_backend
+    use_priority_eviction: bool = CacheConfig.use_priority_eviction
     tokens_only: bool = False
 
     shutdown_timeout: int = 0
@@ -1105,6 +1106,9 @@ class EngineArgs:
         )
         cache_group.add_argument(
             "--kv-offloading-backend", **cache_kwargs["kv_offloading_backend"]
+        )
+        cache_group.add_argument(
+            "--use-priority-eviction", **cache_kwargs["use_priority_eviction"]
         )
 
         # Model weight offload related configs
@@ -1667,6 +1671,7 @@ class EngineArgs:
             mamba_cache_mode=self.mamba_cache_mode,
             kv_offloading_size=self.kv_offloading_size,
             kv_offloading_backend=self.kv_offloading_backend,
+            use_priority_eviction=self.use_priority_eviction,
         )
 
         # TurboQuant: auto-skip first/last 2 layers (boundary protection).

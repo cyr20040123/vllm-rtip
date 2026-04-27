@@ -25,6 +25,7 @@ from vllm.v1.core.kv_cache_utils import (
     BlockHash,
     FreeKVCacheBlockQueue,
     KVCacheBlock,
+    PriorityAwareFreeKVCacheBlockQueue,
     estimate_max_model_len,
     generate_block_hash_extra_keys,
     generate_scheduler_kv_cache_config,
@@ -433,6 +434,37 @@ def test_free_kv_cache_block_queue_get_all_free_blocks():
     # Append a block back and check again
     queue.append(block_to_remove)
     assert queue.get_all_free_blocks() == blocks[1:2] + blocks[3:] + [block_to_remove]
+
+
+def test_priority_aware_free_kv_cache_block_queue_pops_low_priority_first():
+    blocks = [KVCacheBlock(block_id=i) for i in range(5)]
+    queue = PriorityAwareFreeKVCacheBlockQueue(blocks)
+
+    low_priority_blocks = queue.popleft_n(2)
+    high_priority_block = queue.popleft()
+
+    queue.append(high_priority_block, priority=0)
+    queue.append_n(low_priority_blocks, priority=1)
+
+    popped = queue.popleft_n(3)
+
+    assert popped == low_priority_blocks + [blocks[3]]
+    assert all(block.free_queue_priority is None for block in popped)
+    assert queue.get_all_free_blocks() == [blocks[4], high_priority_block]
+
+
+def test_priority_aware_free_kv_cache_block_queue_remove_from_low_queue():
+    blocks = [KVCacheBlock(block_id=i) for i in range(3)]
+    queue = PriorityAwareFreeKVCacheBlockQueue(blocks)
+
+    low_priority_block = queue.popleft()
+    queue.append(low_priority_block, priority=1)
+    queue.remove(low_priority_block)
+
+    assert low_priority_block.prev_free_block is None
+    assert low_priority_block.next_free_block is None
+    assert low_priority_block.free_queue_priority is None
+    assert queue.get_all_free_blocks() == blocks[1:]
 
 
 def test_generate_block_hash_extra_keys():

@@ -3,7 +3,7 @@
 from collections import OrderedDict
 from collections.abc import Iterable
 
-from vllm.v1.kv_offload.abstract import OffloadKey
+from vllm.v1.kv_offload.abstract import OffloadKey, ReqContext
 from vllm.v1.kv_offload.cpu.policies.abstract import BlockStatus, CachePolicy
 
 
@@ -17,7 +17,12 @@ class LRUCachePolicy(CachePolicy):
     def get(self, key: OffloadKey) -> BlockStatus | None:
         return self.blocks.get(key)
 
-    def insert(self, key: OffloadKey, block: BlockStatus) -> None:
+    def insert(
+        self,
+        key: OffloadKey,
+        block: BlockStatus,
+        req_context: ReqContext,
+    ) -> None:
         self.blocks[key] = block
 
     def remove(self, key: OffloadKey) -> None:

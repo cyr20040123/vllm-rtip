@@ -4,7 +4,7 @@ import ctypes
 from abc import ABC, abstractmethod
 from collections.abc import Iterable
 
-from vllm.v1.kv_offload.abstract import OffloadKey
+from vllm.v1.kv_offload.abstract import OffloadKey, ReqContext
 
 
 class BlockStatus(ctypes.Structure):
@@ -49,7 +49,12 @@ class CachePolicy(ABC):
         """Find block in data structures. Returns None if not present."""
 
     @abstractmethod
-    def insert(self, key: OffloadKey, block: BlockStatus) -> None:
+    def insert(
+        self,
+        key: OffloadKey,
+        block: BlockStatus,
+        req_context: ReqContext,
+    ) -> None:
         """Add a newly allocated block. For ARC: also removes from ghost lists."""
 
     @abstractmethod

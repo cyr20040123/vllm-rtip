@@ -20,9 +20,12 @@ from vllm.v1.kv_offload.mediums import CPULoadStoreSpec
 from vllm.v1.kv_offload.reuse_manager import FilterReusedOffloadingManager
 
 
-def make_req_context(kv_transfer_params: dict | None = None) -> ReqContext:
+def make_req_context(
+    kv_transfer_params: dict | None = None,
+    priority: int = 0,
+) -> ReqContext:
     """Create a ReqContext as production code would, from a request's params."""
-    return ReqContext(kv_transfer_params=kv_transfer_params)
+    return ReqContext(kv_transfer_params=kv_transfer_params, priority=priority)
 
 
 _EMPTY_REQ_CTX = make_req_context()
@@ -258,6 +261,54 @@ def test_cpu_manager():
         cpu_manager.take_events(),
         expected_stores=({3, 4, 5}, {6, 7, 8}),
         expected_evictions=({2, 3, 4}, {8}),
+    )
+
+
+def test_priority_lru_cpu_manager_eviction_prefers_low_priority():
+    high_priority_ctx = make_req_context(priority=0)
+    low_priority_ctx = make_req_context(priority=1)
+    cpu_manager = CPUOffloadingManager(
+        num_blocks=4,
+        cache_policy="priority_lru",
+        enable_events=True,
+    )
+
+    cpu_manager.prepare_store(to_keys([1, 2]), high_priority_ctx)
+    cpu_manager.complete_store(to_keys([1, 2]))
+    cpu_manager.prepare_store(to_keys([3, 4]), low_priority_ctx)
+    cpu_manager.complete_store(to_keys([3, 4]))
+
+    prepare_store_output = cpu_manager.prepare_store(to_keys([5]), high_priority_ctx)
+
+    verify_store_output(
+        prepare_store_output,
+        ExpectedPrepareStoreOutput(
+            keys_to_store=[5],
+            store_block_ids=[2],
+            evicted_keys=[3],
+        ),
+    )
+
+
+def test_priority_lru_cpu_manager_falls_back_to_high_priority():
+    high_priority_ctx = make_req_context(priority=0)
+    cpu_manager = CPUOffloadingManager(
+        num_blocks=2,
+        cache_policy="priority_lru",
+        enable_events=True,
+    )
+
+    cpu_manager.prepare_store(to_keys([1, 2]), high_priority_ctx)
+    cpu_manager.complete_store(to_keys([1, 2]))
+    prepare_store_output = cpu_manager.prepare_store(to_keys([3]), high_priority_ctx)
+
+    verify_store_output(
+        prepare_store_output,
+        ExpectedPrepareStoreOutput(
+            keys_to_store=[3],
+            store_block_ids=[0],
+            evicted_keys=[1],
+        ),
     )
 
 
