@@ -146,6 +146,24 @@ def test_already_stored_block_not_evicted_during_prepare_store(eviction_policy):
     assert manager.lookup(to_key(2), _EMPTY_REQ_CTX) is True
 
 
+@pytest.mark.parametrize("eviction_policy", ["lru", "arc", "priority_lru"])
+def test_reset_cache_clears_cpu_manager(eviction_policy):
+    manager = CPUOffloadingManager(
+        num_blocks=4,
+        cache_policy=eviction_policy,
+        enable_events=True,
+    )
+
+    manager.prepare_store(to_keys([1, 2]), _EMPTY_REQ_CTX)
+    manager.complete_store(to_keys([1, 2]))
+    verify_events(manager.take_events(), expected_stores=({1, 2},))
+
+    assert manager.reset_cache()
+    verify_events(manager.take_events(), expected_evictions=({1, 2},))
+    assert manager.lookup(to_key(1), _EMPTY_REQ_CTX) is False
+    assert manager.lookup(to_key(2), _EMPTY_REQ_CTX) is False
+
+
 def test_cpu_manager():
     """
     Tests CPUOffloadingManager with lru policy.

@@ -200,3 +200,19 @@ class CPUOffloadingManager(OffloadingManager):
         if self.events is not None:
             yield from self.events
             self.events.clear()
+
+    def reset_cache(self) -> bool:
+        removed_keys: list[OffloadKey] = []
+        for key, block in self._policy.clear():
+            self._free_block(block)
+            removed_keys.append(key)
+
+        if removed_keys and self.events is not None:
+            self.events.append(
+                OffloadingEvent(
+                    keys=removed_keys,
+                    medium=self.medium,
+                    removed=True,
+                )
+            )
+        return True

@@ -54,6 +54,13 @@ class PriorityLRUCachePolicy(CachePolicy):
             elif key in self.low_priority_blocks:
                 self.low_priority_blocks.move_to_end(key)
 
+    def clear(self) -> list[tuple[OffloadKey, BlockStatus]]:
+        blocks = list(self.low_priority_blocks.items())
+        blocks.extend(self.high_priority_blocks.items())
+        self.low_priority_blocks.clear()
+        self.high_priority_blocks.clear()
+        return blocks
+
     def evict(
         self, n: int, protected: set[OffloadKey]
     ) -> list[tuple[OffloadKey, BlockStatus]] | None:

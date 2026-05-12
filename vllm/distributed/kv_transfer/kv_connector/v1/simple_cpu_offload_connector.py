@@ -239,9 +239,6 @@ class SimpleCPUOffloadConnector(KVConnectorBase_V1, SupportsHMA):
         return []
 
     def reset_cache(self) -> bool | None:
-        raise NotImplementedError(
-            "SimpleCPUOffloadConnector does not support reset_cache(). "
-            "reset_prefix_cache() requires synchronizing all pending "
-            "CPU offload transfers before clearing GPU prefix cache blocks, "
-            "which is not yet implemented."
-        )
+        if self.scheduler_manager is None:
+            return True
+        return self.scheduler_manager.reset_cache()

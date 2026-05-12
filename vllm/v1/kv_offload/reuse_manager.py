@@ -117,3 +117,7 @@ class FilterReusedOffloadingManager(OffloadingManager):
 
     def take_events(self) -> Iterable[OffloadingEvent]:
         return self._backing.take_events()
+
+    def reset_cache(self) -> bool:
+        self.counts.clear()
+        return self._backing.reset_cache()

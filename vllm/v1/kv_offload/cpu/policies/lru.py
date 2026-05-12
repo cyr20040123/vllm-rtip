@@ -33,6 +33,11 @@ class LRUCachePolicy(CachePolicy):
             if key in self.blocks:
                 self.blocks.move_to_end(key)
 
+    def clear(self) -> list[tuple[OffloadKey, BlockStatus]]:
+        blocks = list(self.blocks.items())
+        self.blocks.clear()
+        return blocks
+
     def evict(
         self, n: int, protected: set[OffloadKey]
     ) -> list[tuple[OffloadKey, BlockStatus]] | None:

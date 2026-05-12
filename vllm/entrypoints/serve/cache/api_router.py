@@ -3,7 +3,7 @@
 
 
 from fastapi import APIRouter, FastAPI, Query, Request
-from fastapi.responses import Response
+from fastapi.responses import JSONResponse, Response
 
 import vllm.envs as envs
 from vllm.engine.protocol import EngineClient
@@ -16,6 +16,14 @@ router = APIRouter()
 
 def engine_client(request: Request) -> EngineClient:
     return request.app.state.engine_client
+
+
+def has_kv_connector(engine: EngineClient) -> bool:
+    kv_transfer_config = engine.vllm_config.kv_transfer_config
+    return (
+        kv_transfer_config is not None
+        and kv_transfer_config.is_kv_transfer_instance
+    )
 
 
 @router.post("/reset_prefix_cache")
@@ -42,6 +50,33 @@ async def reset_prefix_cache(
         reset_running_requests, reset_external
     )
     return Response(status_code=200)
+
+
+@router.get("/freekv")
+async def free_kv_cache(raw_request: Request):
+    """
+    Release all KV cache blocks.
+
+    Running requests are preempted so their KV blocks can be returned to the
+    block pool before the prefix cache is cleared. If KV offloading or another
+    KV connector is configured, also ask the connector to clear its cache.
+    """
+    engine = engine_client(raw_request)
+    reset_external = has_kv_connector(engine)
+
+    logger.info("Freeing KV cache blocks...")
+    reset_successful = await engine.reset_prefix_cache(
+        reset_running_requests=True,
+        reset_connector=reset_external,
+    )
+    status_code = 200 if reset_successful else 409
+    return JSONResponse(
+        content={
+            "status": "ok" if reset_successful else "failed",
+            "reset_external": reset_external,
+        },
+        status_code=status_code,
+    )
 
 
 @router.post("/reset_mm_cache")

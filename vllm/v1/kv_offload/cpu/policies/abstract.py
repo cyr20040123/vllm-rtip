@@ -66,6 +66,10 @@ class CachePolicy(ABC):
         """Mark blocks as recently used."""
 
     @abstractmethod
+    def clear(self) -> list[tuple[OffloadKey, BlockStatus]]:
+        """Remove and return all resident blocks."""
+
+    @abstractmethod
     def evict(
         self, n: int, protected: set[OffloadKey]
     ) -> list[tuple[OffloadKey, BlockStatus]] | None:

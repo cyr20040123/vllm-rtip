@@ -193,6 +193,10 @@ class OffloadingManager(ABC):
         """
         return ()
 
+    def reset_cache(self) -> bool:
+        """Reset all offloaded KV cache entries."""
+        return False
+
     def shutdown(self) -> None:
         """Shutdown the manager and release any resources."""
         return

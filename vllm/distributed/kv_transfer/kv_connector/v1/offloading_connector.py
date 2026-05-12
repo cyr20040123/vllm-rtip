@@ -149,6 +149,11 @@ class OffloadingConnector(KVConnectorBase_V1):
         assert self.connector_scheduler is not None
         return self.connector_scheduler.take_events()
 
+    def reset_cache(self) -> bool:
+        if self.connector_scheduler is None:
+            return True
+        return self.connector_scheduler.reset_cache()
+
     def get_kv_connector_stats(self) -> KVConnectorStats | None:
         if self.connector_worker is None:
             return None  # We only emit stats from the worker-side

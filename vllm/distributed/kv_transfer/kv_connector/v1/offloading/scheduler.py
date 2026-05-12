@@ -591,5 +591,19 @@ class OffloadingConnectorScheduler:
                     lora_name=None,
                 )
 
+    def reset_cache(self) -> bool:
+        if any(self._reqs_being_stored.values()) or any(
+            self._reqs_being_loaded.values()
+        ):
+            return False
+
+        self._req_status.clear()
+        self._reqs_to_load.clear()
+        self._reqs_being_stored.clear()
+        self._reqs_being_loaded.clear()
+        if self._blocks_being_loaded is not None:
+            self._blocks_being_loaded.clear()
+        return self.manager.reset_cache()
+
     def shutdown(self) -> None:
         self.manager.shutdown()

@@ -651,6 +651,29 @@ class SimpleCPUOffloadScheduler:
         """Return True if there are in-flight store transfers."""
         return bool(self._store_event_to_blocks)
 
+    def reset_cache(self) -> bool:
+        """Reset cached CPU blocks when no async transfers are in flight."""
+        if self._store_event_to_blocks or any(
+            state.load_event is not None for state in self._reqs_to_load.values()
+        ):
+            logger.warning(
+                "Failed to reset CPU offload cache because transfers are in flight."
+            )
+            return False
+
+        for req_id in list(self._reqs_to_load):
+            self._cleanup_load_request(req_id)
+
+        if not self.cpu_block_pool.reset_prefix_cache():
+            return False
+
+        self._load_event_to_reqs.clear()
+        self._reqs_to_store.clear()
+        self._store_event_to_reqs.clear()
+        self._store_event_pending_counts.clear()
+        self._cursor = None
+        return True
+
     def request_finished(
         self,
         request: "Request",
